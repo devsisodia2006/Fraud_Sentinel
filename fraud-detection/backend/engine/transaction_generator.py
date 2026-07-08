@@ -64,6 +64,7 @@ def generate_fraudulent_transaction(user_id: str, fraud_type: str = "random") ->
         "luxury":      _luxury_fraud,
         "takeover":    _takeover_fraud,
         "new_account": _new_account_fraud,
+        "signature":   _signature_fraud,
     }
 
     if fraud_type == "random":
@@ -73,6 +74,29 @@ def generate_fraudulent_transaction(user_id: str, fraud_type: str = "random") ->
 
 
 def _velocity_fraud(user_id, state):
+    """Pre-seed micro-transactions into history, then generate a high-value tx."""
+    now = time.time()
+    # Inject 6 micro-transactions (< ₹50) within the last 50 seconds
+    for i in range(6):
+        micro_tx = Transaction(
+            transaction_id=str(uuid.uuid4())[:12],
+            user_id=user_id,
+            amount=round(random.uniform(10, 45), 2),
+            timestamp=now - random.uniform(5, 50),
+            merchant_category=random.choice([
+                MerchantCategory.GROCERY, MerchantCategory.FUEL,
+                MerchantCategory.PHARMACY
+            ]),
+            merchant_location=state["home_city"],
+            user_home_city=state["home_city"],
+            is_foreign_location=False,
+            account_age_days=state["account_age_days"],
+            password_changed_recently=False,
+            user_30day_avg=round(state["avg_30d"], 2)
+        )
+        state["history"].append(micro_tx)
+
+    # The high-value transaction that follows the micro burst
     return Transaction(
         transaction_id=str(uuid.uuid4())[:12],
         user_id=user_id,
@@ -86,6 +110,123 @@ def _velocity_fraud(user_id, state):
         password_changed_recently=False,
         user_30day_avg=round(state["avg_30d"], 2)
     )
+
+
+def _signature_fraud(user_id, state):
+    """Seed history with prefix transactions that complete a known fraud signature."""
+    now = time.time()
+    sig = random.choice(["sig001", "sig002", "sig003", "sig005"])
+
+    if sig == "sig001":
+        # SIG001: GsDGsDExD — two small grocery + large electronics
+        for _ in range(2):
+            state["history"].append(Transaction(
+                transaction_id=str(uuid.uuid4())[:12], user_id=user_id,
+                amount=round(random.uniform(10, 45), 2),
+                timestamp=now - random.uniform(2, 15),
+                merchant_category=MerchantCategory.GROCERY,
+                merchant_location=state["home_city"],
+                user_home_city=state["home_city"],
+                is_foreign_location=False,
+                account_age_days=state["account_age_days"],
+                password_changed_recently=False,
+                user_30day_avg=round(state["avg_30d"], 2)
+            ))
+        return Transaction(
+            transaction_id=str(uuid.uuid4())[:12], user_id=user_id,
+            amount=round(random.uniform(5000, 20000), 2),
+            timestamp=now,
+            merchant_category=MerchantCategory.ELECTRONICS,
+            merchant_location=state["home_city"],
+            user_home_city=state["home_city"],
+            is_foreign_location=False,
+            account_age_days=state["account_age_days"],
+            password_changed_recently=False,
+            user_30day_avg=round(state["avg_30d"], 2)
+        )
+
+    elif sig == "sig002":
+        # SIG002: AmFOhF — ATM foreign + online high foreign
+        foreign_city = random.choice(FOREIGN_CITIES)
+        state["history"].append(Transaction(
+            transaction_id=str(uuid.uuid4())[:12], user_id=user_id,
+            amount=round(random.uniform(50, 499), 2),
+            timestamp=now - random.uniform(2, 10),
+            merchant_category=MerchantCategory.ATM,
+            merchant_location=foreign_city,
+            user_home_city=state["home_city"],
+            is_foreign_location=True,
+            account_age_days=state["account_age_days"],
+            password_changed_recently=False,
+            user_30day_avg=round(state["avg_30d"], 2)
+        ))
+        return Transaction(
+            transaction_id=str(uuid.uuid4())[:12], user_id=user_id,
+            amount=round(random.uniform(500, 4999), 2),
+            timestamp=now,
+            merchant_category=MerchantCategory.ONLINE_RETAIL,
+            merchant_location=foreign_city,
+            user_home_city=state["home_city"],
+            is_foreign_location=True,
+            account_age_days=state["account_age_days"],
+            password_changed_recently=False,
+            user_30day_avg=round(state["avg_30d"], 2)
+        )
+
+    elif sig == "sig003":
+        # SIG003: LhDLxD — luxury high + luxury extreme
+        state["history"].append(Transaction(
+            transaction_id=str(uuid.uuid4())[:12], user_id=user_id,
+            amount=round(random.uniform(500, 4999), 2),
+            timestamp=now - random.uniform(2, 10),
+            merchant_category=MerchantCategory.LUXURY,
+            merchant_location=state["home_city"],
+            user_home_city=state["home_city"],
+            is_foreign_location=False,
+            account_age_days=state["account_age_days"],
+            password_changed_recently=False,
+            user_30day_avg=round(state["avg_30d"], 2)
+        ))
+        return Transaction(
+            transaction_id=str(uuid.uuid4())[:12], user_id=user_id,
+            amount=round(random.uniform(5000, 25000), 2),
+            timestamp=now,
+            merchant_category=MerchantCategory.LUXURY,
+            merchant_location=state["home_city"],
+            user_home_city=state["home_city"],
+            is_foreign_location=False,
+            account_age_days=state["account_age_days"],
+            password_changed_recently=False,
+            user_30day_avg=round(state["avg_30d"], 2)
+        )
+
+    else:
+        # SIG005: TxFAxF — travel extreme foreign + ATM extreme foreign
+        foreign_city = random.choice(FOREIGN_CITIES)
+        state["history"].append(Transaction(
+            transaction_id=str(uuid.uuid4())[:12], user_id=user_id,
+            amount=round(random.uniform(5000, 30000), 2),
+            timestamp=now - random.uniform(2, 10),
+            merchant_category=MerchantCategory.TRAVEL,
+            merchant_location=foreign_city,
+            user_home_city=state["home_city"],
+            is_foreign_location=True,
+            account_age_days=state["account_age_days"],
+            password_changed_recently=False,
+            user_30day_avg=round(state["avg_30d"], 2)
+        ))
+        return Transaction(
+            transaction_id=str(uuid.uuid4())[:12], user_id=user_id,
+            amount=round(random.uniform(5000, 25000), 2),
+            timestamp=now,
+            merchant_category=MerchantCategory.ATM,
+            merchant_location=foreign_city,
+            user_home_city=state["home_city"],
+            is_foreign_location=True,
+            account_age_days=state["account_age_days"],
+            password_changed_recently=False,
+            user_30day_avg=round(state["avg_30d"], 2)
+        )
 
 
 def _foreign_fraud(user_id, state):
